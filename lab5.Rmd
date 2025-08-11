@@ -1,0 +1,218 @@
+---
+title: "Study on Cannabis referendum"
+author: "dns26"
+date: "2025-08-10"
+output: pdf_document
+---
+```{r load_csv, include=FALSE}
+library(tidyverse)
+library(knitr)
+library(kableExtra)
+library(broom)
+library(mice)
+library(ggplot2)
+library(lintr)
+library(dplyr)
+```
+Introduction
+
+This analysis has been undertaken to understand the proportion of people supporting legalisation of Cannabis referendum from a small subset of the entire population. Our dataset has 3 variables- age, gender categories and response to referendum.
+Let us begin by looking at the number of missing observations in our dataset.
+
+# Table on missingness 
+```{r missing, echo=FALSE}
+#reading the data in csv format
+data_csv <- read.csv("./referendum_survey_lab_version.csv")
+
+#summarising total number of missing observations for each variable
+missingness <- data_csv %>%
+  summarise(across(everything(), ~ sum(is.na(.))))
+
+#Creating the table to summarise missingness in variables
+missingness[1:1, ] %>%
+  kable(
+    caption = "Number of missing observations",
+    escape = TRUE
+  ) %>%
+  kable_styling(
+    full_width = FALSE,
+    position = "center"
+  )
+```
+
+# Visualisation on demographics
+```{r distribution, echo=FALSE, warning=FALSE}
+#Coding '' values in gender to be 'Unknown'
+data_csv$gender <- ifelse(is.na(data_csv$gender) | data_csv$gender == "", "Unknown", data_csv$gender)
+
+# Recoding the gender categories for better visual appear in the plots
+data_csv$gender <- recode(data_csv$gender,
+  "Female" = "Female",
+  "Male" = "Male",
+  "Unknown" = "Unknown",
+  "Transgender Female (Male to Female: MTF)" = "Trans F",
+  "Transgender Male (Female to Male; FTM)" = "Trans M",
+  "Genderqueer, neither exclusively male nor female" = "Gender_queer",
+  "Other (Please State)" = "Other",
+  .default = "Other"
+)
+
+#plotting
+p <- ggplot(data_csv, aes(x = age)) +
+  geom_histogram(binwidth = 5, fill = "skyblue", color = "black") +
+  facet_wrap(vars(gender)) +
+  labs(title = "Distribution of age by gender")
+
+# Control the number of rows and columns with nrow and ncol
+p + facet_wrap(vars(gender), nrow = 3)
+```
+
+# Reporting proportions and performing logistic regression
+
+0.59 proportion of people supported legalisation
+```{r regression, echo=FALSE, warning =FALSE}
+##Inline reporting of proportions
+proportion <- mean(data_csv$referendum == 1, na.rm = TRUE)
+
+# Conduct a logistic regression model and assign result to ref_model
+ref_model <- glm(referendum ~ age + gender, data = data_csv, family = binomial)
+# Show tidied results using the broom package
+tidy(ref_model)
+#ref_model
+```
+
+The low p value for age and gender category male indicates that these 2 variables are statistically significant in our model. The intercept is at 2 and possibly females are at the point where age is 0. 
+For every 1 year increase in age, the  log odds of voting 'yes' decreases by 0.0295 This can be interpreted as older people were less likely to vote 'yes'. Males are less likely to vote yes compared to females. The genders queer, other and unknown are not statistically significant and since their sample size is small, no meaningful conclusions can be made here.
+Large coefficients for trans gender categories suggests unstable estimates due to small sample sizes.
+
+# Tables of each logistic regression after using MICE to impute missing values
+```{r MICE_usage, echo=FALSE, warning =FALSE}
+# Run multiple imputation
+referendum_imputed <- mice(data_csv)
+# Calculate the proportion of yes voters
+mean(complete(referendum_imputed, "long")$referendum)
+# Fit the logistic regression model on each of the imputed datasets,
+# pool them, and show summary stats
+with(referendum_imputed, glm(referendum ~ age + gender, family = binomial)) %>%
+  pool() %>%
+  tidy()
+
+```
+
+Using MICE package, in each iteration, the variable age was imputed for the outcome referendum across 5 imputed datasets. The estimates for age is -0.02 and p value is low, implying it remains a significant negative predictor of voting 'yes' which is consistent with our earlier results. For gender category male the estimates -0.38 and low p value confirms our results as seen earlier.Other gender categories are still not significant.
+
+# Conclusion
+The model suggests that younger individuals and females were more likely to vote 'yes'. Males are less likely to vote yes. Other gender categories due to their small sample size make it hard to say anything with confidence. 0.59 proportion of people supported legalisation of Cannabis.
+
+# Interpreting quality of data
+96 observations were deleted due to missingness out of a total of 966 which is roughly 10%
+Missing data can cause bias if the missingness is not completely at random.
+
+# Compare results
+Step 1 is to remove all missing observations and run logistic regression.
+```{r complete, echo=FALSE, warning =FALSE}
+
+# creating dataset without missing values ie complete case deletion
+no_missing_data <- data_csv %>%
+  filter(!is.na(age), !is.na(gender), !is.na(referendum))
+
+# Conduct a logistic regression model
+model_no_missing_data  <- glm(referendum ~ age + gender, data = no_missing_data, family = binomial)
+
+# Show tidied results using the broom package
+tidy(model_no_missing_data)
+
+```
+
+Step 2 is to compare the results of Step 1 with the results obtained after running MICE.
+```{r complete,plot, echo=FALSE, warning =FALSE}
+# 1. Fit imputed model
+referendum_imputed <- mice(data_csv)
+imputed_model <- with(referendum_imputed, glm(referendum ~ age + gender, family = binomial))
+
+# 2. Pool results & convert to tidy df
+pooled_tidy <- pool(imputed_model) %>%
+  tidy() %>%
+  mutate(dataset = "Imputed")
+
+# 3. Fit complete-case model & convert to tidy df
+no_missing_data <- data_csv %>%
+  filter(!is.na(age), !is.na(gender), !is.na(referendum))
+model_no_missing_data  <- glm(referendum ~ age + gender, data = no_missing_data, family = binomial)
+
+complete_tidy <- tidy(model_no_missing_data) %>%
+  mutate(dataset = "Complete Cases")
+
+# 4. Combine the two tidy data frames
+combined <- bind_rows(pooled_tidy, complete_tidy)
+
+# 5. Plot Co-efficient Estimate with facets
+ggplot(combined, aes(x = term, y = estimate, fill = term)) +
+  geom_col(position = "dodge") +
+  facet_wrap(~ dataset) +
+  labs(
+    title = "Plot 1 - Comparison of coefficient estimates from Two Models, ",
+    x = NULL,
+    y = "Co-efficient Estimate"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_blank(),   # Remove category names from x-axis
+    axis.ticks.x = element_blank()
+  )
+
+# 5. Plot p value with facets
+ggplot(combined, aes(x = term, y = p.value, fill = term)) +
+  geom_col(position = "dodge") +
+  facet_wrap(~ dataset) +
+  labs(
+    title = "Plot 2 - Comparison of p value from Two Models, ",
+    x = NULL,
+    y = "P value"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_blank(),   # Remove category names from x-axis
+    axis.ticks.x = element_blank()
+  )
+
+# 5. Plot standard error with facets
+ggplot(combined, aes(x = term, y = std.error, fill = term)) +
+  geom_col(position = "dodge") +
+  facet_wrap(~ dataset) +
+  labs(
+    title = "Plot 3 - Comparison of standard error from Two Models, ",
+    x = NULL,
+    y = "Standard Error"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_blank(),   # Remove category names from x-axis
+    axis.ticks.x = element_blank()
+  )
+
+# 5. Plot standard error with facets after removing gender trans M/F
+combined_new <- combined %>%
+  filter(!term %in% c("genderTrans F", "genderTrans M"))
+
+ggplot(combined_new, aes(x = term, y = std.error, fill = term)) +
+  geom_col(position = "dodge") +
+  facet_wrap(~ dataset) +
+  labs(
+    title = "Plot 4 - Comparison of standard error from Two Models, removing trans M/F ",
+    x = NULL,
+    y = "Standard Error"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_blank(),   # Remove category names from x-axis
+    axis.ticks.x = element_blank()
+  )
+
+```
+
+```{r ,  echo = FALSE}
+lint("lab5.Rmd")
+```
+
+From the above plots, we can see that age has a small standard error and so our estimates for age is reliable. Both trans gender male and female had high standard error and have been removed in plot 4. Their estimates are unreliable, possibly due to few observations.
