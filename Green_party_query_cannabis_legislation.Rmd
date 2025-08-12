@@ -44,10 +44,8 @@ missingness[1:1, ] %>%
 # Visualisation on demographics
 ```{r distribution, echo=FALSE, warning=FALSE}
 
- demographics_data <- data_csv %>%
-  na.omit() 
-#Coding '' values in gender to be 'Unknown'
-#data_csv$gender <- ifelse(is.na(data_csv$gender) | data_csv$gender == "", "Unknown", data_csv$gender)
+demographics_data <- data_csv %>%
+  na.omit()
 
 # Recoding the gender categories for better visual appear in the plots
 demographics_data$gender <- recode(demographics_data$gender,
@@ -175,62 +173,21 @@ complete_tidy <- tidy(model_no_missing_data) %>%
 combined <- bind_rows(pooled_tidy, complete_tidy)
 ```
 ```{r plotting, echo=FALSE, warning =FALSE}
-# 5. Plot Co-efficient Estimate with facets
-ggplot(combined, aes(x = term, y = estimate, fill = term)) +
-  geom_col(position = "dodge") +
-  facet_wrap(~ dataset) +
-  labs(
-    title = "Plot 1 - Comparison of coefficient estimates from Two Models, ",
-    x = NULL,
-    y = "Co-efficient Estimate"
-  ) +
-  theme_minimal() +
-  theme(
-    axis.text.x = element_blank(),   # Remove category names from x-axis
-    axis.ticks.x = element_blank()
-  )
-
-# 5. Plot p value with facets
-ggplot(combined, aes(x = term, y = p.value, fill = term)) +
-  geom_col(position = "dodge") +
-  facet_wrap(~ dataset) +
-  labs(
-    title = "Plot 2 - Comparison of p value from Two Models, ",
-    x = NULL,
-    y = "P value"
-  ) +
-  theme_minimal() +
-  theme(
-    axis.text.x = element_blank(),   # Remove category names from x-axis
-    axis.ticks.x = element_blank()
-  )
-
-# 5. Plot standard error with facets
-ggplot(combined, aes(x = term, y = std.error, fill = term)) +
-  geom_col(position = "dodge") +
-  facet_wrap(~ dataset) +
-  labs(
-    title = "Plot 3 - Comparison of standard error from Two Models, ",
-    x = NULL,
-    y = "Standard Error"
-  ) +
-  theme_minimal() +
-  theme(
-    axis.text.x = element_blank(),   # Remove category names from x-axis
-    axis.ticks.x = element_blank()
-  )
 
 # 5. Plot standard error with facets after removing gender trans M/F
-combined_new <- combined %>%
-  filter(!term %in% c("genderTrans F", "genderTrans M"))
+combined <- combined %>%
+  filter(!term %in% c("genderTransgender Female (Male to Female: MTF)", 
+  "genderTransgender Male (Female to Male; FTM)"))
 
-ggplot(combined_new, aes(x = term, y = std.error, fill = term)) +
-  geom_col(position = "dodge") +
+ggplot(data=combined, aes(x = term, y = estimate, fill = term)) +
+  geom_col(position = "dodge") +  # Bars for estimates
+  geom_errorbar(aes(ymin = estimate - std.error, ymax = estimate + std.error),
+                position = position_dodge(width = 0.9), width = 0.2) +
   facet_wrap(~ dataset) +
   labs(
-    title = "Plot 4 - Comparison of standard error from Two Models, removing trans M/F ",
+    title = "Comparison of standard error from Two Models, removing trans M/F ",
     x = NULL,
-    y = "Standard Error"
+    y = "Standard Error / Coefficient estimates"
   ) +
   theme_minimal() +
   theme(
@@ -241,7 +198,7 @@ ggplot(combined_new, aes(x = term, y = std.error, fill = term)) +
 ```
 
 ```{r ,  echo = FALSE}
-#lint("lab5.Rmd")
+#lint("Green_party_query_cannabis_legislation.Rmd")
 ```
 
-From the above plots, we can see that age has a small standard error and so our estimates for age is reliable. Both trans gender male and female had high standard error and have been removed in plot 4. Their estimates are unreliable, possibly due to few observations.
+From the above plots, we can see that age, gender male and female have small standard error and so our estimates for these variables is reliable. Both trans gender male and female had high standard error and have been removed in plot 4. Their estimates are unreliable, possibly due to few observations.
